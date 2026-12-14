@@ -61,7 +61,7 @@ details.rel summary{cursor:pointer;color:var(--ac);font-weight:600;list-style:no
 .acts{display:flex;gap:4px}.act{display:flex;gap:6px;align-items:center;border-radius:8px;padding:5px 10px;color:var(--mu)}.act:hover{background:var(--s3);color:var(--tx)}
 .note{background:var(--acs);border:1px solid var(--ln);border-radius:10px;padding:7px 12px;font-size:13px}.note button{color:var(--ac);font-weight:600;text-decoration:underline}
 .parts{display:grid;gap:16px;min-width:0}.pq{display:flex;gap:9px;align-items:center;font-weight:600;margin-bottom:8px}.pq span{width:22px;height:22px;border-radius:50%;background:var(--acs);color:var(--ac);display:grid;place-items:center;font-size:12px;flex:none}
-.hint{color:var(--mu);font-size:13px}
+.generated{white-space:pre-wrap;font-size:15.5px;line-height:1.75;overflow-wrap:anywhere}.rel .q{margin-top:9px}.hint{color:var(--mu);font-size:13px}
 .empty{max-width:700px;margin:6vh auto 0;text-align:center}
 .empty h2{font-size:28px;letter-spacing:-.02em;margin-bottom:8px}.empty p{color:var(--mu);margin-bottom:26px}
 .sg{display:grid;grid-template-columns:1fr 1fr;gap:12px;text-align:left}
@@ -96,6 +96,26 @@ mark{background:rgba(91,140,255,.35);color:inherit;border-radius:3px;padding:0 2
 @media(max-width:1260px){.app{grid-template-columns:272px minmax(0,1fr)}.panel{position:fixed;right:0;top:0;bottom:0;width:min(420px,100%);z-index:30;box-shadow:var(--sh);transform:translateX(100%);transition:transform .2s;display:flex!important}.app:not(.nopanel) .panel{transform:none}.app.nopanel{grid-template-columns:272px minmax(0,1fr)}}
 @media(max-width:820px){.app,.app.nopanel{grid-template-columns:minmax(0,1fr)}.side{position:fixed;inset:0 auto 0 0;width:280px;z-index:40;transform:translateX(-100%);transition:transform .2s}.side.open{transform:none;box-shadow:var(--sh)}.sg{grid-template-columns:1fr}.pill{display:none}}
 @media(min-width:821px){#menu{display:none}}
+
+/* Evidence panel: content-sized cards, independent scrolling, native disclosure */
+#pan{display:flex;flex-direction:column;align-items:stretch;gap:12px;min-height:0;overflow-y:auto}
+#pan > *{flex:none;min-width:0}
+.src{overflow:visible;flex-shrink:0}
+.src summary{list-style:none;cursor:pointer}
+.src summary::-webkit-details-marker{display:none}
+.src .sh{display:flex;align-items:flex-start;gap:10px;padding:13px;min-height:68px}
+.src .sh .source-title{flex:1;min-width:0}
+.src .sh b,.src .sh small{display:block;white-space:normal;overflow-wrap:anywhere}
+.src .sh small{margin-top:4px;line-height:1.5}
+.src .sp{flex:none;margin-top:2px}
+.src .chev{flex:none;margin-top:4px;transition:transform .15s}
+.src[open] .chev{transform:rotate(180deg)}
+.src .sb{display:block;padding:0 13px 13px}
+.src .sb p{max-height:none;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
+.evidence-note{font-size:12px;color:var(--mu);line-height:1.5}
+details.rel summary{display:flex;align-items:center;gap:8px}
+details.rel summary::before{content:'▸';font-size:16px}details.rel[open] summary::before{content:'▾'}
+.generated{white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -116,7 +136,7 @@ mark{background:rgba(91,140,255,.35);color:inherit;border-radius:3px;padding:0 2
     <button class="ib" id="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <nav class="tabs"><button class="tab on" data-v="ask">Ask</button><button class="tab" data-v="doc">Check a document</button></nav>
     <div class="tools">
-      <span class="pill"><i class="dot"></i>Offline, no external AI</span>
+      <span class="pill" id="llmstate" role="status">Checking backend…</span>
       <button class="ib" id="theme" aria-label="Toggle theme"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
       <button class="ib" id="ptog" aria-label="Evidence panel"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
     </div>
@@ -131,7 +151,7 @@ mark{background:rgba(91,140,255,.35);color:inherit;border-radius:3px;padding:0 2
   <div class="comp" id="comp">
     <div class="box"><textarea id="q" rows="1" placeholder="Ask about attendance, exams, fees, registration or conduct" aria-label="Your question"></textarea>
     <button id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
-    <div class="foot">Answers are quoted from the official handbook. Please confirm important decisions with the relevant university office.</div>
+    <div class="foot">AI explanations use retrieved handbook evidence; cloud mode sends questions and selected passages to Groq. Please confirm important decisions with the relevant university office.</div>
   </div>
 </main>
 
@@ -160,22 +180,24 @@ function setPanel(open){$("#app").classList.toggle("nopanel",!open)}
 $("#theme").onclick=()=>{const t=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=t;try{localStorage.setItem("pqt",t)}catch(e){}};
 
 /* answer cards */
+function safeAnswer(value){return esc(value).replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>")}
 function card(d,i){
-  if(d.parts)return `<div class="parts">`+d.parts.map((p,k)=>`<div><div class="pq"><span>${k+1}</span>${esc(p.question)}</div>${card(p,i)}</div>`).join("")+`</div>`;
+  if(d.parts)return `<div class="parts">`+d.parts.map((p,k)=>`<div><div class="pq"><span>${k+1}</span>${esc(p.question)}</div>${card({...p,part_index:k},i)}</div>`).join("")+`</div>`;
   if(d.error)return `<div class="ans warn">${esc(d.error)}</div>`;
   let h="";
   if(d.changes&&d.changes.length&&!d.rawUsed)h+=`<div class="note">Spelling adjusted: ${d.changes.map(c=>`<s>${esc(c.from)}</s> to <b>${esc(c.to)}</b>`).join(", ")}. <button data-raw="${i}">Use my original wording</button></div>`;
-  if(d.abstained)return `<div class="ans warn">${h}<div class="ah"><span class="badge med">No supported answer</span></div><div><b>${esc(d.message||"No sufficiently supported answer was found in the indexed policy documents.")}</b></div><div class="hint">Try rephrasing, or open the evidence panel to see the closest clauses. For official guidance, contact the relevant university office.</div><div class="af"><span></span><div class="acts"><button class="act" data-ev="${i}">${ICO.ev}Closest clauses</button></div></div></div>`;
-  COPY.push(d.rule+"\n\nSource: "+d.citation);const ci=COPY.length-1;
+  if(d.abstained)return `<div class="ans warn">${h}<div class="ah"><span class="badge med">${d.answer_state==="clarification"?"Clarification needed":"Not established by the handbook"}</span></div><div><b>${esc(d.message||"No sufficiently supported answer was found in the indexed policy documents.")}</b></div>${d.resource_url?`<a style="color:var(--ac)" href="https://www.bahria.edu.pk/page/PageTemplate4?WebsiteID=1&amp;pageContentId=4666" target="_blank" rel="noopener noreferrer">Official university fee structure</a>`:""}<div class="hint">Try rephrasing, or open the evidence panel to see the closest clauses. For official guidance, contact the relevant university office.</div><div class="af"><span></span><div class="acts"><button class="act" data-ev="${i}" data-part="${d.part_index??-1}">${ICO.ev}Closest clauses</button></div></div></div>`;
+  COPY.push((d.answer||d.rule)+"\n\nSource: "+d.citation);const ci=COPY.length-1;
   const rel=(d.related||[]).length?`<details class="rel"><summary>Also relevant (${d.related.length})</summary>${d.related.map(r=>`<div class="cond">${esc(r.text)}<small>${esc(r.citation)}</small></div>`).join("")}</details>`:"";
   return `<article class="ans">${h}<div class="ah"><span class="badge ${d.level==="high"?"high":"med"}">${d.level==="high"?"Strong match":"Moderate match, please verify"}</span>${d.category?`<span class="chip">${esc(d.category)}</span>`:""}</div>
-  <div><div class="lbl">The handbook states</div><div class="q">${esc(d.rule)}</div></div>
+  ${d.answer_mode==="llm"?`<div><div class="lbl">AI policy explanation · ${esc(d.answer_state||"supported")}</div><div class="generated">${safeAnswer(d.answer)}</div></div>`:`<div class="hint">${d.llm_status&&d.llm_status.startsWith("http_")?`Cloud API ${esc(d.llm_status.slice(5))} · local evidence only`:"Local evidence · no generated answer"}</div>`}
+  <details class="rel" ${d.answer_mode!=="llm"?"open":""}><summary>Official handbook evidence</summary><div class="q">${esc(d.rule)}</div></details>
   ${(d.conditions||[]).map(c=>`<div><div class="lbl">Condition or exception</div><div class="cond">${esc(c)}</div></div>`).join("")}${rel}
-  <div class="af"><div class="cite">${ICO.doc}<span>${esc(d.citation)}</span></div><div class="acts"><button class="act" data-copy="${ci}">${ICO.copy}Copy</button><button class="act" data-ev="${i}">${ICO.ev}Evidence</button></div></div></article>`;
+  <div class="af"><div class="cite">${ICO.doc}<span>${esc(d.citation)}</span></div><div class="acts"><button class="act" data-copy="${ci}">${ICO.copy}Copy</button><button class="act" data-ev="${i}" data-part="${d.part_index??-1}">${ICO.ev}Evidence</button></div></div></article>`;
 }
 function renderChat(){
-  const c=active(),w=$("#wrap");
-  if(!c||!c.msgs.length){w.innerHTML=`<div class="empty"><h2>How can I help with university policy?</h2><p>Ask a question and get the exact handbook clause, with its source.</p><div class="sg">${SUGG.map(s=>`<button class="sc" data-s="${esc(s[1])}"><small>${s[0]}</small>${esc(s[1])}</button>`).join("")}</div></div>`;return}
+  const c=active(),w=$("#wrap");COPY=[];
+  if(!c||!c.msgs.length){w.innerHTML=`<div class="empty"><h2>How can I help with university policy?</h2><p>Ask about university policies and get a grounded explanation with official evidence.</p><div class="sg">${SUGG.map(s=>`<button class="sc" data-s="${esc(s[1])}"><small>${s[0]}</small>${esc(s[1])}</button>`).join("")}</div></div>`;return}
   w.innerHTML=c.msgs.map((m,i)=>m.role==="user"?`<div class="u">${esc(m.text)}</div>`:`<div class="a"><div class="av">PQ</div>${m.loading?`<div class="ans"><span class="dots"><span></span><span></span><span></span></span></div>`:card(m.data,i)}</div>`).join("");
   $("#msgs").scrollTop=1e9;
 }
@@ -183,7 +205,7 @@ $("#wrap").onclick=e=>{
   const s=e.target.closest("[data-s]");if(s)return ask(s.dataset.s);
   const r=e.target.closest("[data-raw]");if(r){const c=active(),i=+r.dataset.raw;return ask(c.msgs[i-1].text,true,i)}
   const cp=e.target.closest("[data-copy]");if(cp){navigator.clipboard&&navigator.clipboard.writeText(COPY[+cp.dataset.copy]);cp.lastChild.textContent="Copied";setTimeout(()=>cp.lastChild.textContent="Copy",1400);return}
-  const ev=e.target.closest("[data-ev]");if(ev){const m=active().msgs[+ev.dataset.ev];if(m&&m.data){pdata=m.data;renderPanel();setPanel(true)}}
+  const ev=e.target.closest("[data-ev]");if(ev){const m=active().msgs[+ev.dataset.ev];if(m&&m.data){pdata=m.data.parts&&+ev.dataset.part>=0?m.data.parts[+ev.dataset.part]:m.data;ptab="src";document.querySelectorAll(".pt").forEach(x=>x.classList.toggle("on",x.dataset.p==="src"));renderPanel();setPanel(true)}}
 };
 
 /* history */
@@ -197,17 +219,25 @@ function renderPanel(){
   const p=$("#pan"),d=pdata;
   if(!d||d.error){p.innerHTML=`<p class="hint">Ask a question to see the matching clauses, the detected topic and how the answer was found.</p>`;return}
   if(ptab==="ana"){const pc=Math.round((d.confidence||0)*100);
-    p.innerHTML=`<div><div class="kv"><span>Topic</span><b>${esc(d.category||"Not detected")}</b></div><div class="kv"><span>Confidence (${esc(d.classifier)})</span><b>${pc}%</b></div><div class="bar" style="margin:8px 0"><i style="width:${pc}%"></i></div>
-    <div class="kv"><span>Spelling</span><b>${d.changes&&d.changes.length?d.changes.map(c=>esc(c.from)+" to "+esc(c.to)).join(", "):"No changes"}</b></div><div class="kv"><span>Response time</span><b>${d.latency_ms??0} ms</b></div></div>
+    p.innerHTML=`<div><div class="kv"><span>Topic</span><b>${esc(d.category||"Not detected")}</b></div><div class="kv"><span>Classifier score (${esc(d.classifier)})</span><b>${pc}%</b></div><div class="bar" style="margin:8px 0"><i style="width:${pc}%"></i></div>
+    <div class="kv"><span>Spelling</span><b>${d.changes&&d.changes.length?d.changes.map(c=>esc(c.from)+" to "+esc(c.to)).join(", "):"No changes"}</b></div><div class="kv"><span>Response time</span><b>${d.total_latency_ms??d.latency_ms??0} ms</b></div></div>
     ${d.terms&&d.terms.length?`<div><div class="lbl">Key terms and weight</div><div class="ts">${d.terms.map(t=>`<span class="tg">${esc(t.term)}<i>${t.weight}</i></span>`).join("")}</div></div>`:""}
-    <p class="hint">Scores are retrieval scores from TF-IDF cosine similarity, phrase overlap and keyword coverage. They are not probabilities.</p>`;return}
-  p.innerHTML=(d.sources||[]).map((s,i)=>{
-    const col=s.score>=.35?"var(--ok)":s.score>=.2?"var(--wn)":"var(--er)";
-    let t=esc(s.text);if(s.evidence){const ev=esc(s.evidence);if(t.includes(ev))t=t.replace(ev,`<mark>${ev}</mark>`)}
-    const row=(n,v)=>`<div class="cm"><span>${n}</span><div class="bar"><i style="width:${Math.min(100,v*100)}%"></i></div><span>${v.toFixed(2)}</span></div>`;
-    return `<div class="src ${s.evidence?"best open":""}"><button class="sh" data-t><span><b>${esc(s.doc)}</b><small>${esc([s.section,s.clause&&"Clause "+s.clause,"p. "+s.page].filter(Boolean).join(" · "))}</small></span><span class="sp" style="color:${col};border-color:${col}">${Math.round(s.score*100)}%</span></button><div class="sb"><p>${t}</p>${row("Cosine",s.cosine)}${row("N-gram",s.ngram)}${row("Keywords",s.keyword)}</div></div>`}).join("");
+    <p class="hint">Scores combine word and character TF-IDF, phrase overlap, keyword coverage and policy-specific boosts. They are not probabilities.</p>`;return}
+  const sources=Array.isArray(d.sources)?d.sources:[];
+  if(!sources.length){p.innerHTML='<p class="hint">No retrieved clauses are available for this answer.</p>';return}
+  const citation=String(d.citation||"");
+  const sourceRef=s=>[s.doc,s.section,s.clause&&"Clause "+s.clause,"p. "+s.page].filter(Boolean).join(", ");
+  const used=s=>!d.abstained && (d.answer_mode==="llm" ? citation.split("; ").includes(sourceRef(s)) : Boolean(s.evidence));
+  const ordered=sources.map((s,i)=>({s,i})).sort((a,b)=>Number(used(b.s))-Number(used(a.s))||a.i-b.i);
+  p.innerHTML=`<div class="evidence-note"><b>${sources.length} retrieved clauses</b><br>Sources cited in the answer appear first. Other matches are retrieval candidates, not verified support. Select a clause to expand it.</div>`+ordered.map(({s,i})=>{
+    const cited=used(s), score=Number(s.score);
+    const col=score>=.35?"var(--ok)":score>=.2?"var(--wn)":"var(--er)";
+    const heading=s.section|| (s.clause?"Policy clause "+s.clause:"Policy passage "+(i+1));
+    const meta=[s.clause&&"Clause "+s.clause,s.page!=null&&"PDF page "+s.page].filter(Boolean).join(" · ");
+    const row=(n,v)=>{const x=Number(v);return v==null||!Number.isFinite(x)?"":`<div class="cm"><span>${n}</span><div class="bar"><i style="width:${Math.max(0,Math.min(100,x*100))}%"></i></div><span>${x.toFixed(2)}</span></div>`};
+    return `<details class="src ${cited?"best":""}" ${cited?"open":""}><summary class="sh"><span class="source-title"><b>${esc(heading)}</b><small>${esc(meta)}</small><small>${cited?"Cited in answer":"Retrieved candidate"}</small></span><span class="sp" style="color:${col};border-color:${col}" title="Retrieval score, not confidence">${Number.isFinite(score)?score.toFixed(3):"—"}</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="sb"><p>${esc(s.text||"No passage text available.")}</p><div class="evidence-note">Source: ${esc(s.doc)}</div><div class="lbl" style="margin-top:10px">Retrieval signals</div>${row("Cosine",s.cosine)}${row("N-gram",s.ngram)}${row("Keywords",s.keyword)}${row("Char",s.char??s.char_cosine)}</div></details>`;
+  }).join("");
 }
-$("#pan").onclick=e=>{const b=e.target.closest("[data-t]");if(b)b.parentElement.classList.toggle("open")};
 document.querySelectorAll(".pt").forEach(b=>b.onclick=()=>{ptab=b.dataset.p;document.querySelectorAll(".pt").forEach(x=>x.classList.toggle("on",x===b));renderPanel()});
 $("#ptog").onclick=()=>setPanel($("#app").classList.contains("nopanel"));$("#pclose").onclick=()=>setPanel(false);
 
@@ -222,8 +252,10 @@ async function ask(text,raw=false,replaceIdx=null){
   $("#q").value="";$("#q").style.height="38px";$("#send").disabled=true;tab("ask");renderHist();renderChat();
   try{
     const r=await fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:text,raw,context:prev})});
-    const d=await r.json();d.rawUsed=raw;c.msgs[idx]={role:"bot",data:d};pdata=d;renderPanel();if(wide())setPanel(true);
-  }catch(e){c.msgs[idx]={role:"bot",data:{error:"Could not reach the server. Make sure app.py is running."}}}
+    const d=await r.json();if(!r.ok)throw new Error(d.error||"Request failed");d.rawUsed=raw;
+     if(d.llm_status==="ok")$("#llmstate").textContent="Groq · response received";
+     else if(d.llm_status&&d.llm_status!=="not_needed")$("#llmstate").textContent="Local fallback · "+d.llm_status.replaceAll("_"," ");c.msgs[idx]={role:"bot",data:d};pdata=d;renderPanel();if(wide())setPanel(true);
+  }catch(e){c.msgs[idx]={role:"bot",data:{error:"Request failed. Check app.py and the server terminal."}}}
   $("#send").disabled=false;save();renderChat();$("#q").focus();
 }
 $("#send").onclick=()=>ask($("#q").value);
@@ -255,8 +287,8 @@ async function analyze(f){
 /* status */
 async function stats(){
   try{const s=await(await fetch("/api/stats")).json();
-    $("#st").textContent=`${s.documents} document, ${s.chunks} clauses · ${s.version||"OLD app.py"}`;$("#warn").hidden=!s.demo}
-  catch(e){$("#st").textContent="Server not reachable"}
+    $("#st").textContent=`${s.documents} document, ${s.chunks} clauses · ${s.version||"OLD app.py"}`;$("#warn").hidden=!s.demo;$("#llmstate").textContent=s.llm_configured?"Groq configured · not tested":"Local evidence mode"}
+  catch(e){$("#st").textContent="Server not reachable";$("#llmstate").textContent="Backend unavailable"}
 }
 stats();renderHist();renderChat();renderPanel();if(wide()&&false)setPanel(true);
 </script>
